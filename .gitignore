@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+dist
+coverage
+
+# Local environment secrets
+.env.local
+.env.*.local
+
+# TypeScript incremental cache
+tsconfig.tsbuildinfo
