@@ -1,179 +1,226 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { executeQuery } from "@/lib/db";
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
+import { DashboardHeader } from "@/components/dashboard/dashboard-header";
+import { StatsCards } from "@/components/dashboard/stats-cards";
+import {
+  AttendanceRealtimeTable,
+  type DashboardAttendanceRow,
+} from "@/components/dashboard/attendance-realtime-table";
 import {
   FingerprintStatusChart,
   MonthlySummaryBarChart,
+  type FingerprintStatusDataPoint,
+  type MonthlySummaryDataPoint,
 } from "@/components/dashboard/charts";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 
-interface DailyAttendanceRow {
-  EMPLOYEE_ID: number;
-  FULL_NAME: string;
-  CHECK_IN: string;
-  AUTH_METHOD: string | null;
-  STATUS: string | null;
-  WORK_STATUS: string;
+interface DashboardApiResponse {
+  success: boolean;
+  selected_date: string;
+  is_today: boolean;
+  monthly_label: string;
+  summary: {
+    total_present: number;
+    total_still_in: number;
+    total_left: number;
+    total_late: number;
+    total_on_time: number;
+    auth_methods: {
+      fingerprint: number;
+      password: number;
+    };
+  };
+  charts: {
+    fingerprint_status: FingerprintStatusDataPoint[];
+    monthly_summary: Array<{
+      employee_id: number;
+      full_name: string;
+      total_days_worked: number;
+      total_hours_month: number;
+      total_late_days: number;
+    }>;
+  };
+  data: DashboardAttendanceRow[];
+  message?: string;
 }
 
-interface FingerprintStatusRow {
-  REGISTRATION_STATUS: string;
-  TOTAL: number;
-}
-
-interface MonthlySummaryRow {
-  EMPLOYEE_ID: number;
-  FULL_NAME: string;
-  TOTAL_DAYS_WORKED: number;
-}
-
-export default async function DashboardPage() {
-  const currentMonth = new Date().toLocaleString("en-US", {
-    month: "2-digit",
-    year: "numeric",
+function getTodayInVietnam(): string {
+  return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Ho_Chi_Minh",
-  });
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
 
-  const currentWorkMonth = currentMonth.replace("/", "-");
+function emptySummary() {
+  return {
+    total_present: 0,
+    total_still_in: 0,
+    total_left: 0,
+    total_late: 0,
+    total_on_time: 0,
+    auth_methods: {
+      fingerprint: 0,
+      password: 0,
+    },
+  };
+}
 
-  const [dailyResult, fingerprintResult, monthlyResult] = await Promise.all([
-    executeQuery<DailyAttendanceRow>(
-      `SELECT
-         Employee_ID,
-         Full_Name,
-         Check_In,
-         Auth_Method,
-         Status,
-         Work_Status
-       FROM VW_Daily_Attendance_Dashboard
-       ORDER BY Check_In DESC`
-    ),
-    executeQuery<FingerprintStatusRow>(
-      `SELECT Registration_Status, COUNT(*) AS Total
-       FROM VW_Fingerprint_Registration_Status
-       GROUP BY Registration_Status`
-    ),
-    executeQuery<MonthlySummaryRow>(
-      `SELECT Employee_ID, Full_Name, Total_Days_Worked
-       FROM VW_Monthly_Work_Summary
-       WHERE Work_Month = :work_month
-       ORDER BY Total_Days_Worked DESC, Employee_ID ASC`,
-      { work_month: currentWorkMonth }
-    ),
-  ]);
+export default function DashboardPage() {
+  const todayDate = useMemo(() => getTodayInVietnam(), []);
+  const [selectedDate, setSelectedDate] = useState<string>(todayDate);
+  const [showDateFilter, setShowDateFilter] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [dashboardData, setDashboardData] = useState<DashboardApiResponse | null>(null);
 
-  const dailyRows = dailyResult.rows ?? [];
-  const fingerprintRows = fingerprintResult.rows ?? [];
-  const monthlyRows = monthlyResult.rows ?? [];
+  const fetchDashboardData = useCallback(async (date: string, silent = false) => {
+    if (!silent) {
+      setIsLoading(true);
+    }
 
-  const presentCount = dailyRows.length;
-  const lateCount = dailyRows.filter((row) => row.STATUS === "Đi muộn").length;
-  const stillInCount = dailyRows.filter((row) => row.WORK_STATUS === "Đang ở công ty").length;
+    try {
+      const response = await fetch(`/api/dashboard/attendance?date=${date}`, {
+        method: "GET",
+        cache: "no-store",
+      });
 
-  const fingerprintStatusData = fingerprintRows.map((row) => ({
-    name: row.REGISTRATION_STATUS,
-    value: Number(row.TOTAL),
-  }));
+      const payload = (await response.json()) as DashboardApiResponse;
 
-  const monthlySummaryData = monthlyRows.map((row) => ({
-    employeeId: row.EMPLOYEE_ID,
-    fullName: row.FULL_NAME,
-    totalDaysWorked: Number(row.TOTAL_DAYS_WORKED),
-  }));
+      if (!response.ok || !payload.success) {
+        throw new Error(payload.message || "Không thể tải dữ liệu dashboard.");
+      }
+
+      setDashboardData(payload);
+      setErrorMessage(null);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Đã có lỗi xảy ra khi truy vấn dữ liệu dashboard.";
+
+      setErrorMessage(message);
+      if (!silent) {
+        toast.error(message);
+      }
+    } finally {
+      if (!silent) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchDashboardData(selectedDate);
+  }, [fetchDashboardData, selectedDate]);
+
+  useEffect(() => {
+    if (selectedDate !== todayDate) {
+      return;
+    }
+
+    const intervalId = setInterval(() => {
+      void fetchDashboardData(selectedDate, true);
+    }, 30000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [fetchDashboardData, selectedDate, todayDate]);
+
+  const summary = dashboardData?.summary ?? emptySummary();
+
+  const fingerprintData = dashboardData?.charts.fingerprint_status ?? [];
+
+  const monthlyData: MonthlySummaryDataPoint[] =
+    dashboardData?.charts.monthly_summary.map((item) => ({
+      employee_id: item.employee_id,
+      fullName: item.full_name,
+      totalDaysWorked: item.total_days_worked,
+      totalLateDays: item.total_late_days,
+    })) ?? [];
+
+  const attendanceRows = dashboardData?.data ?? [];
+
+  const handleDateChange = (nextDate: string) => {
+    if (!nextDate) {
+      return;
+    }
+
+    // YYYY-MM-DD cho phép so sánh chuỗi trực tiếp.
+    setSelectedDate(nextDate > todayDate ? todayDate : nextDate);
+  };
 
   return (
     <div className="space-y-6">
-      <header className="space-y-1">
-        <h1 className="text-2xl font-bold tracking-tight">Tổng quan Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Tổng quan dữ liệu chấm công và vân tay theo thời gian thực trong ngày.
-        </p>
-      </header>
+      <DashboardHeader
+        selectedDate={selectedDate}
+        todayDate={todayDate}
+        showDateFilter={showDateFilter}
+        onToggleDateFilter={() => setShowDateFilter((prev) => !prev)}
+        onDateChange={handleDateChange}
+        onResetToday={() => setSelectedDate(todayDate)}
+        isLoading={isLoading}
+      />
 
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Nhân viên đã chấm công hôm nay</CardDescription>
-            <CardTitle className="text-3xl">{presentCount}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Đang ở công ty</CardDescription>
-            <CardTitle className="text-3xl text-amber-600">{stillInCount}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Đi muộn</CardDescription>
-            <CardTitle className="text-3xl text-red-600">{lateCount}</CardTitle>
-          </CardHeader>
-        </Card>
-      </section>
+      <StatsCards summary={summary} />
 
-      <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <Card>
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <Card className="min-w-0 xl:col-span-2">
           <CardHeader>
             <CardTitle>Dữ liệu thời gian thực</CardTitle>
-            <CardDescription>Dữ liệu từ VW_Daily_Attendance_Dashboard</CardDescription>
+            <CardDescription>
+              Dữ liệu lấy từ VW_Daily_Attendance_Dashboard (hôm nay) hoặc bảng Attendance theo ngày truy vấn.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="border-b text-left">
-                  <th className="px-2 py-2">ID</th>
-                  <th className="px-2 py-2">Nhân viên</th>
-                  <th className="px-2 py-2">Check In</th>
-                  <th className="px-2 py-2">Phương thức</th>
-                  <th className="px-2 py-2">Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {dailyRows.length === 0 ? (
-                  <tr>
-                    <td className="px-2 py-3 text-muted-foreground" colSpan={5}>
-                      Chưa có dữ liệu hôm nay.
-                    </td>
-                  </tr>
-                ) : (
-                  dailyRows.slice(0, 10).map((row) => (
-                    <tr key={`${row.EMPLOYEE_ID}-${row.CHECK_IN}`} className="border-b">
-                      <td className="px-2 py-2">{row.EMPLOYEE_ID}</td>
-                      <td className="px-2 py-2">{row.FULL_NAME}</td>
-                      <td className="px-2 py-2">
-                        {new Date(row.CHECK_IN).toLocaleTimeString("vi-VN", {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </td>
-                      <td className="px-2 py-2">{row.AUTH_METHOD || "-"}</td>
-                      <td className="px-2 py-2">{row.WORK_STATUS}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <CardContent>
+            <AttendanceRealtimeTable rows={attendanceRows} isLoading={isLoading} />
+            {!isLoading && !dashboardData && errorMessage ? (
+              <p className="mt-3 text-sm text-rose-600">Không tải được dữ liệu: {errorMessage}</p>
+            ) : null}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
-            <CardTitle>Biểu đồ trạng thái vân tay</CardTitle>
+            <CardTitle>Trạng thái vân tay</CardTitle>
             <CardDescription>VW_Fingerprint_Registration_Status</CardDescription>
           </CardHeader>
           <CardContent>
-            <FingerprintStatusChart data={fingerprintStatusData} />
+            {isLoading && !dashboardData ? (
+              <Skeleton className="h-72 w-full" />
+            ) : !dashboardData ? (
+              <div className="flex h-72 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+                Chưa có dữ liệu biểu đồ.
+              </div>
+            ) : (
+              <FingerprintStatusChart data={fingerprintData} />
+            )}
           </CardContent>
         </Card>
       </section>
 
-      <Card>
+      <Card className="min-w-0">
         <CardHeader>
           <CardTitle>Tổng kết tháng</CardTitle>
           <CardDescription>
-            Tổng số ngày làm theo nhân viên ({currentWorkMonth}) từ VW_Monthly_Work_Summary
+            VW_Monthly_Work_Summary cho tháng {dashboardData?.monthly_label ?? "--/----"}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <MonthlySummaryBarChart data={monthlySummaryData} />
+          {isLoading && !dashboardData ? (
+            <Skeleton className="h-80 w-full" />
+          ) : !dashboardData ? (
+            <div className="flex h-80 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+              Chưa có dữ liệu biểu đồ.
+            </div>
+          ) : (
+            <MonthlySummaryBarChart data={monthlyData} />
+          )}
         </CardContent>
       </Card>
     </div>
