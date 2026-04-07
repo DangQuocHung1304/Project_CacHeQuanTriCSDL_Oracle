@@ -356,7 +356,7 @@ export default function AttendancePage() {
 
     setLoading(true);
     try {
-      const res = await fetch("/api/attendance", {
+      const res = await fetch("/api/kiosk/check-in-out", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

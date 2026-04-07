@@ -32,12 +32,36 @@ function parseRoleFromCookie(rawCookie: string | undefined): AppRole | null {
 
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const role = parseRoleFromCookie(request.cookies.get(SESSION_COOKIE_NAME)?.value);
+
+  const isFingerprintEnrollApi = hasPathPrefix(pathname, "/api/employees/fingerprint/enroll");
+  const isKioskCheckInOutApi = hasPathPrefix(pathname, "/api/kiosk/check-in-out");
+  const isAdminApi = hasPathPrefix(pathname, "/api/admin");
+
+  if (isFingerprintEnrollApi && role !== "ADMIN") {
+    return NextResponse.json(
+      { success: false, message: "Bạn không có quyền gọi API này." },
+      { status: 403 }
+    );
+  }
+
+  if (isKioskCheckInOutApi && role !== "ADMIN" && role !== "KIOSK") {
+    return NextResponse.json(
+      { success: false, message: "API này chỉ cho KIOSK hoặc ADMIN." },
+      { status: 403 }
+    );
+  }
+
+  if (isAdminApi && role !== "ADMIN") {
+    return NextResponse.json(
+      { success: false, message: "Chỉ ADMIN mới được gọi API quản trị." },
+      { status: 403 }
+    );
+  }
 
   if (hasPathPrefix(pathname, "/login") || hasPathPrefix(pathname, "/attendance")) {
     return NextResponse.next();
   }
-
-  const role = parseRoleFromCookie(request.cookies.get(SESSION_COOKIE_NAME)?.value);
 
   const isAdminArea = hasPathPrefix(pathname, "/dashboard") || hasPathPrefix(pathname, "/employees");
   const isEmployeeArea = hasPathPrefix(pathname, "/employee");
@@ -71,5 +95,8 @@ export const config = {
     "/dashboard/:path*",
     "/employees/:path*",
     "/employee/:path*",
+    "/api/kiosk/check-in-out",
+    "/api/employees/fingerprint/enroll",
+    "/api/admin/:path*",
   ],
 };

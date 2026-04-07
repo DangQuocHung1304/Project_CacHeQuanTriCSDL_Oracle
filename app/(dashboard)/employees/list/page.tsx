@@ -32,6 +32,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { YearEndClosingPanel } from "@/components/dashboard/year-end-closing-panel";
+import { AuditLogTable } from "@/components/dashboard/audit-log-table";
+import { SalaryComparisonChart } from "@/components/dashboard/salary-comparison-chart";
 
 // ================================================================
 // Types – khớp API GET /api/employees
@@ -156,6 +159,12 @@ export default function EmployeeListPage() {
           </Link>
         </div>
       </div>
+
+      <YearEndClosingPanel />
+
+      <SalaryComparisonChart />
+
+      <AuditLogTable />
 
       {/* Table Card */}
       <Card>

@@ -22,6 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { FingerprintEnrollCard } from "@/components/employee/fingerprint-enroll-card";
 
 // ================================================================
 // Phòng ban tạm thời (hardcoded)
@@ -417,6 +418,8 @@ export default function EnrollPage() {
           </Card>
         </div>
       </form>
+
+      <FingerprintEnrollCard />
     </div>
   );
 }

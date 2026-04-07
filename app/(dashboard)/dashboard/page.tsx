@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DashboardHeader } from "@/components/dashboard/dashboard-header";
 import { StatsCards } from "@/components/dashboard/stats-cards";
+import { QuickAttendanceForm } from "@/components/dashboard/quick-attendance-form";
+import { PersonalSummaryCard } from "@/components/dashboard/personal-summary-card";
 import {
   AttendanceRealtimeTable,
   type DashboardAttendanceRow,
@@ -168,6 +170,11 @@ export default function DashboardPage() {
       />
 
       <StatsCards summary={summary} />
+
+      <section className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <QuickAttendanceForm />
+        <PersonalSummaryCard />
+      </section>
 
       <section className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <Card className="min-w-0 xl:col-span-2">
